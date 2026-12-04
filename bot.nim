@@ -348,6 +348,12 @@ proc run*(self: BotInstance) {.async.} =
       await self.readerLoop()
     except CatchableError as e:
       self.addLog(fmt"Falha na conexão do WebSocket: {e.msg}")
+    finally:
+      self.isConnected = false
+      if self.ws != nil:
+        try: self.ws.close()
+        except CatchableError: discard
+        self.ws = nil
 
     self.status = "Reconectando..."
     self.isHunting = false
