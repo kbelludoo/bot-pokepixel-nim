@@ -1,6 +1,6 @@
 import std/[asyncdispatch, json, strformat, strutils, times, uri]
 import ws
-import types, client, stealth
+import types, client, stealth, mini_ia
 
 type
   BotInstance* = ref object
@@ -323,6 +323,9 @@ proc run*(self: BotInstance) {.async.} =
   asyncCheck self.metricsLoop()
 
   var backoffMs = 3000
+  var miniIa = novaMiniIaPokePixel()
+  var falhasAuth = 0
+  var sessaoInicio = epochTime()
   while self.running:
     let token = self.client.accessToken
     if token.len == 0:
@@ -336,6 +339,8 @@ proc run*(self: BotInstance) {.async.} =
       self.ws = await newWebSocket(wsUrl)
       self.isConnected = true
       backoffMs = 3000
+      falhasAuth = 0
+      sessaoInicio = epochTime()
       self.addLog("WebSocket conectado com sucesso! Sessão autoritativa iniciada.")
 
       # Resume inicial
@@ -364,10 +369,21 @@ proc run*(self: BotInstance) {.async.} =
       try:
         if await self.client.login(self.config.credentials.email, self.config.credentials.password):
           self.addLog("Reautenticação HTTP bem-sucedida!")
+          falhasAuth = 0
       except CatchableError as e:
         self.addLog(fmt"Reautenticação HTTP pendente ({e.msg}).")
+        inc falhasAuth
+        # Mini IA especialista: ajusta so o passo do backoff de
+        # reautenticacao, com limite; o teto segue como estava.
+        let medidasIa = MedidasPokePixel(
+          falhasAuthSeguidas: falhasAuth.float,
+          latenciaLoginMs: 0.0,
+          minutosSessao: (epochTime() - sessaoInicio) / 60.0,
+          contasAtivas: 1.0)
+        let passo = miniIa.passoBackoffMs(medidasIa)
+        miniIa.registrarResultado(medidasIa, false)
         if backoffMs < 45000:
-          backoffMs += 5000
+          backoffMs = min(backoffMs + passo, 45000)
 
 proc toDto*(self: BotInstance): AccountStatusDto =
   let elapsed = (epochTime() - self.startTime).int64
